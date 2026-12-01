@@ -2,6 +2,7 @@
 # Pre-training of the released checkpoint (run from the repository root):
 #   1. multi-identity pre-training on the HDTF scenes in data/ (Wav2Vec2)  -> output/pretrain/chkpnt_ema_face_latest.pth
 #   2. audio-to-motion part on public FLAME tracks (Whisper)               -> output/prior/chkpnt_ema_face_latest.pth
+#      AUDIO_EXTRACTOR=wav2vec2 trains this part on Wav2Vec2 features (chkpnt_ema_face_wav2vec2.pth)
 #
 #   bash scripts/pretrain.sh <D5_unitalker_faceforensics++> <HDTF_TFHP-lmdb> <FLAME2020/generic_model.pkl>
 #
@@ -22,7 +23,8 @@ hdtf_tfhp=${2:?$usage}
 flame2020=${3:?$usage}
 data=${DATA:-data}
 output=${OUTPUT:-output}
-prior_data=${PRIOR_DATA:-data_prior}
+extractor=${AUDIO_EXTRACTOR:-whisper}
+prior_data=${PRIOR_DATA:-data_prior/$extractor}
 pretrain=${PRETRAIN:-}
 
 missing=()
@@ -34,6 +36,7 @@ need '[[ -f "$hdtf_tfhp/data.mdb" && -f "$hdtf_tfhp/train.txt" && -f "$hdtf_tfhp
 need '[[ -f "$flame2020" ]]' "$flame2020: download the FLAME 2020 generic_model.pkl (https://flame.is.tue.mpg.de)"
 need '[[ -n "${EMOTAG_FLAME_MODEL:-}" && -n "${EMOTAG_VHAP_ROOT:-}" ]]' "set EMOTAG_FLAME_MODEL and EMOTAG_VHAP_ROOT (README, Installation)"
 need 'python -c "import lmdb, chumpy" 2>/dev/null' "pip install lmdb chumpy"
+need '[[ $extractor == whisper || $extractor == wav2vec2 ]]' "AUDIO_EXTRACTOR=$extractor: use whisper or wav2vec2"
 if [[ -z "$pretrain" ]]; then
   ids=$(grep -v '^#' data/hdtf_pretrain_ids.txt)
   absent=$(for id in $ids; do [[ -f "$data/$id/transforms.json" ]] || echo "$id"; done)
@@ -53,9 +56,10 @@ if [[ -z "$pretrain" ]]; then
   pretrain=$output/pretrain/chkpnt_ema_face_latest.pth
 fi
 
-python tools/prepare_audio_prior_data.py --source unitalker --root "$d5" --flame2020 "$flame2020" --out "$prior_data/d5"
+python tools/prepare_audio_prior_data.py --source unitalker --root "$d5" --flame2020 "$flame2020" --out "$prior_data/d5" \
+  --audio_extractor "$extractor"
 python tools/prepare_audio_prior_data.py --source diffposetalk --root "$hdtf_tfhp" --flame2020 "$flame2020" \
-  --out "$prior_data/hdtf_tfhp" --shards 4
+  --out "$prior_data/hdtf_tfhp" --shards 4 --audio_extractor "$extractor"
 python tools/train_audio_prior.py --stage 1 --init "$pretrain" --data "$prior_data/d5" "$prior_data/hdtf_tfhp" \
   --out "$output/prior/stage1.pth"
 python tools/train_audio_prior.py --stage 2 --init "$output/prior/stage1.pth" --data "$prior_data/hdtf_tfhp" \

@@ -25,7 +25,7 @@ from utils.audio_features import EXTRACTOR_KEY
 from utils.audio_lag import _lagcorr
 from utils.flame_regions import expression_region_bases
 
-EXTRACTOR, DEV = 'whisper', 'cuda'
+DEV = 'cuda'
 BATCH, SEQ, LR, W_JAW, W_VEL, EMA, EVAL_EVERY, AU_CONST = 64, 8, 1e-4, 100.0, 1.0, 0.999, 2000, 0.35
 STAGES = {1: dict(steps=40000, w_vertex=0.0, align=False, select='corr'),
           2: dict(steps=30000, w_vertex=1.0, align=True, select='aperture')}
@@ -37,9 +37,10 @@ class PriorData:
 
     def __init__(self, dirs, split):
         files = [f for d in dirs for f in sorted(glob.glob(os.path.join(d, f'{split}.npz')) + glob.glob(os.path.join(d, f'{split}_*.npz')))]
-        hid, exp, jaw, h_off, f_off, self.names = [], [], [], [0], [0], []
+        hid, exp, jaw, h_off, f_off, self.names, ext = [], [], [], [0], [0], [], set()
         for f in files:
             d = np.load(f)
+            ext.add(str(d['audio_extractor']) if 'audio_extractor' in d else 'whisper')
             hid.append(d['hidden']); exp.append(d['exp']); jaw.append(d['jaw']); self.names += [str(x) for x in d['names']]
             h_off += list(h_off[-1] + d['h_off'][1:]); f_off += list(f_off[-1] + d['f_off'][1:])
         self.hidden = torch.from_numpy(np.concatenate(hid)).to(DEV)
@@ -47,6 +48,9 @@ class PriorData:
         self.jaw = torch.from_numpy(np.concatenate(jaw)).float().to(DEV)
         self.h_off, self.f_off, self.n = torch.tensor(h_off), torch.tensor(f_off), len(f_off) - 1
         self.shift = torch.zeros(self.n, dtype=torch.long)
+        if len(ext) != 1:
+            raise SystemExit(f'[prior] --data mixes audio features: {sorted(ext)}')
+        self.extractor = ext.pop()
         print(f'[prior] {split}: {len(files)} file(s), {self.n} clips, {len(self.exp) / 90000:.2f} h', flush=True)
 
     def windows(self, clips, frames):
@@ -87,9 +91,9 @@ class Lips:
         return torch.cat(out).cpu().numpy()
 
 
-def load_prior(path):
+def load_prior(path, extractor):
     ck = torch.load(path, map_location='cpu', weights_only=False)
-    net = MotionNetwork(args=SimpleNamespace(audio_extractor=EXTRACTOR)).to(DEV)
+    net = MotionNetwork(args=SimpleNamespace(audio_extractor=extractor)).to(DEV)
     net.load_state_dict({k: v for k, v in ck[0].items() if k != EXTRACTOR_KEY})
     net.init_novel_code()
     return net
@@ -179,7 +183,10 @@ def main():
     torch.manual_seed(0)
     gen = torch.Generator().manual_seed(0)
     train, val = PriorData(args.data, 'train'), PriorData(args.data, 'val')
-    net, lips = load_prior(args.init), Lips()
+    if train.extractor != val.extractor:
+        raise SystemExit(f'[prior] train ({train.extractor}) and val ({val.extractor}) features differ')
+    extractor = train.extractor
+    net, lips = load_prior(args.init, extractor), Lips()
     bl = torch.from_numpy(expression_region_bases(50)[0]).to(DEV)
     with torch.no_grad():
         sub = train.exp[torch.randperm(len(train.exp), device=DEV)[:20000]]
@@ -224,7 +231,7 @@ def main():
             print(f'step {step} EMA val (medians)', summary(m), f'{args.select} score {score:.4f}', flush=True)
             if score > best:
                 best = score
-                torch.save(({**{k: v.detach().cpu() for k, v in ema.state_dict().items()}, EXTRACTOR_KEY: EXTRACTOR}, None, step), args.out)
+                torch.save(({**{k: v.detach().cpu() for k, v in ema.state_dict().items()}, EXTRACTOR_KEY: extractor}, None, step), args.out)
     print('[prior] saved the best EMA prior to', args.out, f'(score {best:.4f})', flush=True)
 
 

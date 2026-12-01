@@ -4,8 +4,8 @@
     python tools/prepare_audio_prior_data.py --source unitalker --root <D5_unitalker_faceforensics++> --flame2020 <FLAME2020/generic_model.pkl> --out data_prior/d5
     python tools/prepare_audio_prior_data.py --source diffposetalk --root <HDTF_TFHP-lmdb> --flame2020 <FLAME2020/generic_model.pkl> --out data_prior/hdtf_tfhp --shards 4
 
-Writes <out>/<split>[_<shard>].npz: hidden [sum T50, 768] fp16 (Whisper), h_off [n+1], exp [sum T25, 50] (FLAME 2019 basis,
-centred per clip), jaw [sum T25, 3], f_off [n+1], names.
+Writes <out>/<split>[_<shard>].npz: hidden [sum T50, 768] fp16 (--audio_extractor features), h_off [n+1], exp [sum T25, 50] (FLAME 2019 basis,
+centred per clip), jaw [sum T25, 3], f_off [n+1], names, audio_extractor.
 """
 import argparse
 import glob
@@ -96,11 +96,15 @@ def main():
                     help='text file of clip names or speaker prefixes to leave out (evaluation speakers and recordings)')
     ap.add_argument('--splits', nargs='+', default=['train', 'val'])
     ap.add_argument('--shards', type=int, default=1, help='write the train split as train_<i>.npz, every n-th clip starting at i')
+    ap.add_argument('--audio_extractor', choices=['whisper', 'wav2vec2'], default='whisper')
     args = ap.parse_args()
-    from tools.extract_whisper_features import WhisperEncoder
+    if args.audio_extractor == 'whisper':
+        from tools.extract_whisper_features import WhisperEncoder as Encoder
+    else:
+        from tools.extract_wav2vec2_features import Wav2Vec2Encoder as Encoder
     os.makedirs(args.out, exist_ok=True)
     exclude = [x.strip() for x in open(args.exclude) if x.strip()] if args.exclude else []
-    encoder, maps = WhisperEncoder(), {}
+    encoder, maps = Encoder(), {}
     gen = clips_unitalker if args.source == 'unitalker' else clips_diffposetalk
     for split, si, sn in [(sp, i, args.shards if sp == 'train' else 1) for sp in args.splits
                           for i in range(args.shards if sp == 'train' else 1)]:
@@ -124,7 +128,8 @@ def main():
         if not kept:
             raise SystemExit(f'[prep] {tag}: no clips')
         np.savez(os.path.join(args.out, f'{tag}.npz'), hidden=np.concatenate(hid), h_off=np.array(h_off),
-                 exp=np.concatenate(exp), jaw=np.concatenate(jaw), f_off=np.array(f_off), names=np.array(kept))
+                 exp=np.concatenate(exp), jaw=np.concatenate(jaw), f_off=np.array(f_off), names=np.array(kept),
+                 audio_extractor=args.audio_extractor)
         print(f'[prep] {tag}: {len(kept)} clips, {f_off[-1] / 25 / 3600:.2f} h', flush=True)
 
 

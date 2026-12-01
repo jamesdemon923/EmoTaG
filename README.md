@@ -186,9 +186,8 @@ python tools/extract_landmarks.py --scene data/<ID>
 
 ### Step 3 — Audio features (Whisper / Wav2Vec2)
 
-EmoTaG supports two audio encoders (`--audio_extractor whisper` or `wav2vec2`); the released
-checkpoint uses Whisper. Since mouth motion is learned from the audio, `check_av_sync.py` then
-aligns the audio with the video.
+EmoTaG supports two audio encoders (`--audio_extractor whisper` or `wav2vec2`). Since mouth
+motion is learned from the audio, `check_av_sync.py` then aligns the audio with the video.
 
 ```bash
 python tools/extract_whisper_features.py \
@@ -289,7 +288,7 @@ bash scripts/pretrain.sh /path/to/D5_unitalker_faceforensics++ /path/to/HDTF_TFH
 ```
 
 > Writes the released checkpoint to `output/prior/chkpnt_ema_face_latest.pth` (data sources in the script).
-> EmoTaG supports both Wav2Vec2 and Whisper features (`--audio_extractor`); the released checkpoint uses Whisper.
+> EmoTaG supports both Wav2Vec2 and Whisper features (`--audio_extractor`).
 
 ### Few-shot adaptation (target identity)
 
@@ -312,14 +311,17 @@ python adapt_emotag.py \
 > modulation; `--adapt_unfreeze_heads` additionally fine-tunes the small
 > FLAME/mouth prediction heads. Full hyper-parameters are in
 > [`configs/adapt_5s.yaml`](configs/adapt_5s.yaml). `--pretrain_path` takes
-> `output/prior/chkpnt_ema_face_latest.pth` or the released checkpoint below; for Wav2Vec2, use
-> `output/pretrain/chkpnt_ema_face_latest.pth` with `--audio_extractor wav2vec2`.
+> `output/prior/chkpnt_ema_face_latest.pth` or a released checkpoint below, with the
+> `--audio_extractor` it was trained with.
 
 ### Pretrained checkpoint
 
 To skip pre-training, download the multi-identity motion prior and adapt directly:
 
 ### 📦 [**Download checkpoint (Google Drive)**](https://drive.google.com/drive/folders/17wgFUGF7pxbW3QlBkiHQzo3nYTzF-fiN?usp=drive_link)
+
+The folder has two checkpoints: `chkpnt_ema_face_latest.pth` (Whisper) and `chkpnt_ema_face_wav2vec2.pth`
+(Wav2Vec2, adapt with `--audio_extractor wav2vec2`).
 
 ---
 

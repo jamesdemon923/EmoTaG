@@ -51,19 +51,30 @@ def window_features(features: torch.Tensor, num_video_frames: int, window_size: 
         windows.append(padded[start:end])
     return torch.stack(windows, dim=0)
 
+MODEL = 'facebook/wav2vec2-base-960h'
+
+
+class Wav2Vec2Encoder:
+    def __init__(self, model=MODEL, device=None):
+        self.device = device or ('cuda' if torch.cuda.is_available() else 'cpu')
+        self.processor = Wav2Vec2Processor.from_pretrained(model)
+        self.model = Wav2Vec2Model.from_pretrained(model).to(self.device).eval()
+
+    @torch.no_grad()
+    def hidden(self, wav: np.ndarray, sample_rate: int = 16000) -> np.ndarray:
+        """50 Hz last hidden states for a mono 16 kHz waveform."""
+        inputs = self.processor(wav, sampling_rate=sample_rate, return_tensors='pt', padding=True)
+        attention_mask = inputs.get('attention_mask')
+        if attention_mask is not None:
+            attention_mask = attention_mask.to(self.device)
+        outputs = self.model(inputs.input_values.to(self.device), attention_mask=attention_mask)
+        return outputs.last_hidden_state.squeeze(0).float().cpu().numpy()
+
+
 def extract_features(args: argparse.Namespace) -> np.ndarray:
     device = torch.device(args.device if args.device else 'cuda' if torch.cuda.is_available() else 'cpu')
     wav = load_wav_mono(args.wav, args.sample_rate)
-    processor = Wav2Vec2Processor.from_pretrained(args.model)
-    model = Wav2Vec2Model.from_pretrained(args.model).to(device).eval()
-    inputs = processor(wav, sampling_rate=args.sample_rate, return_tensors='pt', padding=True)
-    input_values = inputs.input_values.to(device)
-    attention_mask = inputs.get('attention_mask')
-    if attention_mask is not None:
-        attention_mask = attention_mask.to(device)
-    with torch.no_grad():
-        outputs = model(input_values, attention_mask=attention_mask)
-        hidden = outputs.last_hidden_state.squeeze(0).float().cpu()
+    hidden = torch.from_numpy(Wav2Vec2Encoder(args.model, device).hidden(wav, args.sample_rate))
     if args.num_frames is not None:
         num_video_frames = args.num_frames
     elif args.transforms is not None:
@@ -80,7 +91,7 @@ def main() -> int:
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--transforms', type=Path, default=None)
     parser.add_argument('--num_frames', type=int, default=None)
-    parser.add_argument('--model', type=str, default='facebook/wav2vec2-base-960h')
+    parser.add_argument('--model', type=str, default=MODEL)
     parser.add_argument('--sample_rate', type=int, default=16000)
     parser.add_argument('--video_fps', type=float, default=25.0)
     parser.add_argument('--window_size', type=int, default=16)

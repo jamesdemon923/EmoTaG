@@ -403,6 +403,9 @@ def main():
     for key in ("canonical_from", "wav", "smooth_sigma", "smooth_sigma_exp", "articulation_gain", "aux_audio_file", "eyelids"):
         if not hasattr(args, key):
             setattr(args, key, None)
+    if getattr(args, "audio_file", ""):
+        from utils.audio_features import matching_feature_file
+        args.audio_file = matching_feature_file(args.audio_file, args.audio_extractor)
     dataset, pipe = model.extract(args), pipeline.extract(args)
     args.bg_mode = {"plate": "white", "real": "gt"}.get(args.bg_mode, args.bg_mode)
     if args.raw_drive:
